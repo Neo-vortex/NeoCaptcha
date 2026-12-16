@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NeoCaptcha demo</title>
+<form id="form">
+  <p><img id="image" alt="Captcha"></p>
+  <p><label><input id="animated" type="checkbox"> Animated</label></p>
+  <p><label>Text in the image <input id="answer" autocomplete="off" required></label></p>
+  <button>Submit</button>
+  <p id="status" role="status"></p>
+</form>
+<script>
+  const $ = id => document.getElementById(id);
+  let captchaId, nonce, worker;
+
+  async function load() {
+    worker?.terminate();
+    const response = await fetch('/Captcha/GenerateCaptcha?animated=' + $('animated').checked, { cache: 'no-store' });
+    captchaId = response.headers.get('X-Captcha-Id');
+    const difficulty = Number(response.headers.get('X-Captcha-Difficulty'));
+    URL.revokeObjectURL($('image').src);
+    $('image').src = URL.createObjectURL(await response.blob());
+    $('answer').value = '';
+
+    // Solve in the background while the user reads the image.
+    worker = new Worker('/neocaptcha-pow.js');
+    nonce = new Promise((resolve, reject) => {
+      worker.onmessage = e => resolve(e.data.nonce);
+      worker.onerror = reject;
+    });
+    worker.postMessage({ captchaId, difficulty });
+  }
+
+  $('form').onsubmit = async event => {
+    event.preventDefault();
+    $('status').textContent = 'Checking…';
+    const response = await fetch('/Captcha/VerifyCaptchaAttrib', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        captchaId, captchaChallenge: $('answer').value, proofOfWorkNonce: await nonce, payload: 'demo'
+      })
+    });
+    $('status').textContent = await response.text();
+    await load(); // captchas are single-use
+  };
+
+  $('animated').onchange = load;
+  load();
+</script>
+</html>

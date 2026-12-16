@@ -209,6 +209,68 @@ namespace NeoCaptcha.Tests
         }
 
         [Test]
+        public void Captcha_DrawsVisibleText([Values] bool distortion, [Values] bool multiColor, [Values] bool blur,
+            [Values(1, 6, 10)] int characterCount)
+        {
+            var captcha = new Captcha(new CaptchaOptions
+            {
+                CharacterCount = characterCount,
+                IsTextDistortionEnabled = distortion,
+                IsMultiColorText = multiColor,
+                IsBlurringEnabled = blur,
+                UseRandomLineNoise = false,
+                IsContrastInversionEnabled = false
+            });
+
+            using var image = SKBitmap.Decode(captcha.ImageAsByteArray);
+            That(image.Pixels.Count(pixel => pixel.Red < 170 || pixel.Green < 170), Is.GreaterThan(300));
+        }
+
+        [Test]
+        public void Captcha_ContrastInversion_MixesDarkAndLightBackground([Values] bool inversion)
+        {
+            // Text never reaches the top row, so dark pixels there can only come from inversion.
+            var darkEdges = Enumerable.Range(0, 20).Count(_ =>
+            {
+                var captcha = new Captcha(new CaptchaOptions
+                {
+                    IsContrastInversionEnabled = inversion,
+                    UseRandomLineNoise = false
+                });
+                using var image = SKBitmap.Decode(captcha.ImageAsByteArray);
+                return Enumerable.Range(0, image.Width).Any(x => image.GetPixel(x, 0).Red < 60);
+            });
+
+            That(darkEdges > 0, Is.EqualTo(inversion));
+        }
+
+        [TestCase(-0.1f)]
+        [TestCase(1.1f)]
+        [TestCase(float.NaN)]
+        public void Captcha_ThrowsException_WhenMotionContrastIsOutOfRange(float contrast) =>
+            Throws<ArgumentOutOfRangeException>(() => _ = new Captcha(new CaptchaOptions { MotionContrast = contrast }));
+
+        [Test]
+        public void Captcha_Apng_IsAnimatedAndLoopsForever()
+        {
+            var options = new CaptchaOptions { ImageFormat = CaptchaImageFormat.APNG };
+            var bytes = new Captcha(options).ImageAsByteArray;
+
+            using var image = SKBitmap.Decode(bytes);
+            That((image.Width, image.Height), Is.EqualTo((options.Width, options.Height)));
+
+            var control = bytes.AsSpan().IndexOf("acTL"u8) + 4;
+            var frameCount = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(control));
+            var loops = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(control + 4));
+            That(frameCount, Is.GreaterThanOrEqualTo(30));
+            That(loops, Is.Zero);
+        }
+
+        [Test]
+        public void Captcha_HandlesTinyImages([Values] CaptchaImageFormat format) =>
+            DoesNotThrow(() => _ = new Captcha(new CaptchaOptions { Width = 1, Height = 1, ImageFormat = format }));
+
+        [Test]
         public void Captcha_GeneratesDifferentText_AcrossRepeatedCalls()
         {
             // Also exercises the cached-typeface path across many rapid Captcha

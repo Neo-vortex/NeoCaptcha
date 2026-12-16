@@ -4,5 +4,6 @@ public enum CaptchaValidationResult
 {
     OK,
     EXPIRED,
-    INVALID
+    INVALID,
+    PROOF_OF_WORK_FAILED
 }

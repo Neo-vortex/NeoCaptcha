@@ -5,5 +5,6 @@ namespace NeoCaptcha.AspnetCore.Entities;
     {
         public  Guid CaptchaId { get; set; }
         public string CaptchaChallenge { get; set; } = null!;
+        public string? ProofOfWorkNonce { get; set; }
     }
 

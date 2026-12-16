@@ -21,19 +21,17 @@ public class CaptchaController : ControllerBase
 
 
    [HttpGet]
-   public async Task<IActionResult> GenerateCaptcha()
+   public async Task<IActionResult> GenerateCaptcha([FromQuery] bool animated = false)
    {
     var captcha = await  _captchaGenerator.GenerateNewCaptcha(new CaptchaOptions() with
     {
-        CharacterCount = 6,
-        ImageFormat = CaptchaImageFormat.JPG,
-        IsRandomRotation = true,
-        IsBackgroundNoiseEnabled = true,
-        IsBlurringEnabled = true,
-        UseRandomLineNoise = false
+        CharacterCount = animated ? 5 : 6,
+        Width = animated ? 360 : 220,
+        Height = animated ? 120 : 70,
+        ImageFormat = animated ? CaptchaImageFormat.APNG : CaptchaImageFormat.PNG
     });
-    //Console.WriteLine(captcha.CaptchaId);
-    Response.Headers.Append("result", captcha.CaptchaResult);
+    Response.Headers.Append("X-Captcha-Id", captcha.CaptchaId.ToString());
+    Response.Headers.Append("X-Captcha-Difficulty", captcha.ProofOfWorkDifficulty.ToString());
     return File(captcha.CaptchaImage, "image/png");
    }
 
@@ -56,7 +54,7 @@ public class CaptchaController : ControllerBase
    [HttpPost]
    public async Task<IActionResult> VerifyCaptchaManual([FromBody] TestModel model)
    {
-       var result = await _captchaGenerator.ValidateCaptcha(model.CaptchaId, model.CaptchaChallenge);
+       var result = await _captchaGenerator.ValidateCaptcha(model.CaptchaId, model.CaptchaChallenge, model.ProofOfWorkNonce);
        if (result == CaptchaValidationResult.OK)
        {
            return Ok("It works!");

@@ -16,7 +16,7 @@ public class VerifyNeoCaptchaFilter(ICaptchaGenerator captchaGenerator) : IAsync
             return;
         }
 
-        var validationResult = await captchaGenerator.ValidateCaptcha(model.CaptchaId, model.CaptchaChallenge);
+        var validationResult = await captchaGenerator.ValidateCaptcha(model.CaptchaId, model.CaptchaChallenge, model.ProofOfWorkNonce);
 
         if (validationResult != CaptchaValidationResult.OK)
         {

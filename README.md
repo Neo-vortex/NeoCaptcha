@@ -12,8 +12,9 @@ NeoCaptcha generates captchas that can be used to validate user inputs, and incl
 - Customizable captcha text generation.
 - Optional multi-color text for visual diversity.
 - Simple API for integration with ASP.NET Core.
-- Image format options (PNG/JPG).
-- Noise generation in the form of random lines.
+- Image format options (PNG/JPG), plus animated captchas (APNG).
+- Text distortion, and noise curves that match the text.
+- Optional proof of work with a configurable difficulty.
 
 ## Getting Started
 
@@ -140,6 +141,38 @@ public class CaptchaController : ControllerBase
 
 ---
 
+## Proof of Work (optional)
+
+Image text alone does not stop modern AI-based OCR. Proof of work makes the browser spend CPU time on every
+attempt, which raises the cost of bulk automation. It does not prove that the client is human, so combine it
+with rate limiting.
+
+Enable it by passing a difficulty (0, the default, turns it off):
+
+```csharp
+services.AddNeoCaptchaGenerator(TimeSpan.FromMinutes(5), proofOfWorkDifficulty: 16);
+```
+
+1. Send the client `CaptchaId` and `ProofOfWorkDifficulty` along with the image. Never send `CaptchaResult`.
+2. The client finds a `nonce` (at most 32 characters) for which `SHA-256("{captchaId}:{nonce}")` starts with at
+   least that many zero bits. The captcha ID is in lowercase, hyphenated form.
+3. The client submits it as `ProofOfWorkNonce`. `[VerifyNeoCaptcha]` checks it automatically. For manual
+   validation, call `ValidateCaptcha(captchaId, challenge, nonce)`.
+
+A missing or wrong nonce returns `PROOF_OF_WORK_FAILED` and uses up the captcha. Each extra bit doubles the average
+work: 16 bits is about 65,000 hashes, 18 about 262,000. Test on slow phones before raising it.
+
+To use a different difficulty for one captcha, for example on login or after failed attempts:
+
+```csharp
+var captcha = await _captchaGenerator.GenerateNewCaptcha(new CaptchaOptions(), proofOfWorkDifficulty: 18);
+```
+
+The example app has a ready-made Web Worker solver (`Examples/WebApplication1/wwwroot/neocaptcha-pow.js`) and a
+demo page.
+
+---
+
 ## CaptchaOptions Class
 
 You can configure the captcha generation with the `CaptchaOptions` class:
@@ -152,6 +185,14 @@ public class CaptchaOptions
     public int Height { get; set; } = 70;
     public CaptchaImageFormat ImageFormat { get; set; } = CaptchaImageFormat.PNG;
     public bool IsMultiColorText { get; set; } = false;
+    public bool IsRandomRotation { get; set; } = false;
+    public bool IsBackgroundNoiseEnabled { get; set; } = false;
+    public bool IsBlurringEnabled { get; set; } = false;
+    public bool UseRandomLineNoise { get; set; } = true;
+    public bool IsTextDistortionEnabled { get; set; } = true;
+    public bool IsContrastInversionEnabled { get; set; } = true;
+    public bool IsStrokeCuttingEnabled { get; set; } = false;
+    public float MotionContrast { get; set; } = 0.45f;
 }
 ```
 
@@ -159,8 +200,39 @@ public class CaptchaOptions
 - **CharacterCount**: The number of characters in the captcha text.
 - **Width**: The width of the captcha image.
 - **Height**: The height of the captcha image.
-- **ImageFormat**: The format of the generated image (PNG or JPG).
-- **IsMultiColorText**: Whether the captcha text should be multi-colored.
+- **ImageFormat**: The format of the generated image (PNG, JPG or APNG).
+- **IsMultiColorText**: Blends several colors across the text. Weaker against OCR, because color separates the
+  text from the gray background.
+- **IsRandomRotation**: Rotates each character by up to 30 degrees.
+- **IsBackgroundNoiseEnabled**: Adds random dots behind the text.
+- **IsBlurringEnabled**: Softens the edges of the text and curves.
+- **UseRandomLineNoise**: Draws curves in the same color as the text.
+- **IsTextDistortionEnabled**: Warps and tilts the text and moves the characters close together.
+- **IsContrastInversionEnabled**: Swaps dark and light inside random circles.
+- **IsStrokeCuttingEnabled**: Erases thin curves through the text. Stops more OCR, but is also harder for people.
+- **MotionContrast**: APNG only. How much darker the text is than the background, from 0 to 1.
+
+Characters are drawn in a random mix of the common fonts installed on the server. Minimal Docker images often have
+none, so install a few (for example `fonts-liberation` and `fonts-dejavu-core` on Debian).
+
+### Animated captchas
+
+```csharp
+var options = new CaptchaOptions
+{
+    ImageFormat = CaptchaImageFormat.APNG,
+    CharacterCount = 5,
+    Width = 360,
+    Height = 120
+};
+```
+
+Text and background are both moving dots, so the text is clear in motion but hard to make out in a single frame.
+Raise `MotionContrast` to make it easier to read, or lower it to make it harder for OCR. The result is an animated
+PNG that plays in a normal `<img>` element; serve it as `image/png`. Use a larger size than for still images.
+
+A solver written for this format can still recover the text by comparing frames. The flickering can also bother
+people who are sensitive to motion, so always offer a still captcha as an alternative.
 
 ---
 
